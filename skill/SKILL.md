@@ -22,6 +22,7 @@ This skill operates on the **folders added to the current session**: one of them
 Arguments (parsed from what the user says — a bare date, a project name, both, or neither):
 
 - `<date>` — target day in `YYYY-MM-DD`. If omitted, default to today (local timezone).
+- `<build link>` — optional, one or more links to a build, usually pasted as the Build Tool log line `[Build] Uploaded to Drive: <file>.apk` followed by a `https://drive.google.com/file/d/...` link. Used only in Step 6; never write it into the day file or a commit message, because the devlog repo is public. Do not ask for one when the user gives none.
 - `<project>` — optional project name (matches an added folder / git repo). If omitted, run in batch mode for every source project.
 
 Example: `2026-08-17 liquid-loop-sort-2` or just `2026-08-17`.
@@ -333,7 +334,7 @@ Match the tab by day and month (`24/12`). Each tab holds two tables, one above t
 | E | Ngày dự kiến hoàn thành | real date, shown as `d/m` |
 | F | Tình trạng | number, `1` = 100% |
 | G | Kết quả | **never touch** — the user fills it in |
-| H | Link tới sản phẩm (nếu có) | the devlog `HYPERLINK` formula, **first task row only** |
+| H | Link tới sản phẩm (nếu có) | first task row: the devlog `HYPERLINK` formula; the row below it: the build link, if the user gave one |
 
 Below it, after one blank row, is the "Khó khăn đang gặp / Đề xuất phương án" table. **Never touch it.**
 
@@ -346,7 +347,11 @@ Below it, after one blank row, is the "Khó khăn đang gặp / Đề xuất ph�
    - Already filled by hand, with no devlog link → show the difference and ask before overwriting.
 3. More tasks than free rows → `insert_dimension` ROWS just before the blank row, `inheritFromBefore: true`, then read the tab again. Fewer tasks → leave the spare STT numbers alone. On a re-run with fewer tasks than before, clear B:F of the leftover rows this skill wrote.
 4. Write A:F with one `update_values` call. Send dates as `YYYY-MM-DD` strings (the sheet locale is en_GB, so `d/m` without a year is ambiguous) and progress as a number (`1`, `0.5`). Start a description with `'` if it begins with `=`, `+` or a digit.
-5. Write the link formula into H of the first task row with `update_formulas`.
+5. Write the links into H with `update_formulas`:
+   - First task row: the devlog formula from Step 4.
+   - If the user gave a build link, the next row: `=HYPERLINK("<link>", "Build")`. Several builds go one per row below that, labelled with what tells them apart in the file name (e.g. `Build v0.0.1-48`, or the project name).
+   - No build link → leave those cells as they are; on a re-run that keeps the build link already there. A newer build of the same project replaces the old link. Any other content in those cells is the user's: ask before overwriting.
+   - A build link sent later, on its own, is a request for this step only: write it into the tab of the day in the build's file name (`_YYYYMMDD_`), or today's tab if it has none, without rerunning the devlog.
 6. Make the written rows look like the other days (the template's rows 7 and up have no formats): with `repeatCell`, set center / middle / wrap on A:F and the number formats `d/m` (DATE) on D:E and `0%` (PERCENT) on F, naming only those fields. Change no colours, fonts or column widths. This can go in the same batch as the row insert, before the values are written.
 7. Read the tab back and compare every written cell with Step 5, and check that column G and the second table are unchanged. Report what was written with a link to the tab (`<url>?gid=<sheetId>#gid=<sheetId>`). If anything differs, say exactly what.
 
