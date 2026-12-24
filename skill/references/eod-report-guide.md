@@ -1,6 +1,6 @@
 # EOD Report — Hướng dẫn tạo đầu việc cuối ngày
 
-Mô tả cách sinh bảng "đầu việc trong ngày" từ git commit, để dán vào tracker (Notion / bảng theo dõi tiến độ). Chạy vào cuối mỗi ngày, trên commit của (các) dự án đang làm. Được `SKILL.md` (Step 5) dùng làm nguồn quy tắc gom nhóm.
+Mô tả cách sinh bảng "đầu việc trong ngày" từ git commit, để điền vào tracker (Google Sheet theo tuần, xem Step 6 của `SKILL.md`). Chạy vào cuối mỗi ngày, trên commit của (các) dự án đang làm. Được `SKILL.md` (Step 5) dùng làm nguồn quy tắc gom nhóm.
 
 ## Format output
 

@@ -3,8 +3,8 @@ name: devlog
 description: >-
   Generate an end-of-day devlog and task list from a day's git commits, across one or
   more project repos, write the devlog into a central devlog repo (identified by a
-  devlog.config.json marker or the DEVLOG_REPO env var), and finally print an EOD
-  "đầu việc trong ngày" task list to paste into the tracker (Notion). Use this whenever
+  devlog.config.json marker or the DEVLOG_REPO env var), and finally produce an EOD
+  "đầu việc trong ngày" task list and fill it into the weekly Google Sheet tracker. Use this whenever
   the user wants to write a devlog, summarize today's commits, generate a changelog for
   the day, produce an end-of-day / EOD report, or build the "đầu việc cuối ngày" task
   list — including phrases like "viết devlog", "devlog hôm nay", "tổng hợp commit trong
@@ -15,7 +15,7 @@ description: >-
 
 # Devlog Writer
 
-When invoked, generate a devlog from the configured author's commits (default `vahtyah`) made on a given day, for one or more project repos, write the result into a central devlog repo, and finally print an EOD task list to copy into the tracker.
+When invoked, generate a devlog from the configured author's commits (default `vahtyah`) made on a given day, for one or more project repos, write the result into a central devlog repo, and finally fill the EOD task list and the devlog link into the weekly Google Sheet tracker.
 
 This skill operates on the **folders added to the current session**: one of them is the central devlog repo (the sink), the rest are source project repos. Nothing is hard-coded, so the same skill works across machines and any number of projects.
 
@@ -76,6 +76,22 @@ PROJECT=$(basename "$(git -C "$PROJECT_PATH" rev-parse --show-toplevel)")
 ```bash
 git -C "$DEVLOG_REPO" pull --ff-only
 ```
+
+### 0d. Resolve this week's tracker sheet
+
+The tracker is a Google Sheet with **one file per week** (title like `[...] Daily Report 21/12 - 25/12/2026`) and **one tab per day** (tab name `d/m`, e.g. `24/12`). Its link is kept in `$DEVLOG_REPO/tracker.local.json`:
+
+```json
+{ "url": "https://docs.google.com/spreadsheets/d/<id>/edit", "weekStart": "2026-12-21", "weekEnd": "2026-12-25" }
+```
+
+This file is gitignored on purpose: the devlog repo is public on GitHub. Never write the sheet link into `devlog.config.json`, a day file or a commit message.
+
+1. If the file exists and the target day is within `weekStart`..`weekEnd`, use its link without asking.
+2. Otherwise (no file, or the target day is outside that week), **ask the user for the link of the sheet for the target day's week before doing anything else**. Never write to the old week's sheet and never create a sheet or tab.
+3. When the user gives a link, read the sheet's title and tab names (`get_spreadsheet` with `fields: ["properties.title", "sheets.properties"]`). Take the week from the dates in the title; if the title has none, from the first and last day tab. If the target day is not in that week, the link is the wrong one: say so and ask again. If it is, save the link and week to `tracker.local.json`.
+
+If the Google Sheets connector is not available in the session, say so in one line, skip Step 6 and carry on; the user pastes the block from Step 5 by hand.
 
 Then run Steps 1–3 once per source project to build each project's devlog block. Step 4 writes all blocks into a single day file.
 
@@ -216,13 +232,15 @@ $DEVLOG_REPO/<DD-MM-YYYY>.md      e.g. 24-01-2026.md
 
 Once the day file is written to disk, do **not** commit automatically. Show the user three options and wait for their choice — this is a stop point:
 
-1. **Commit + push** — stage, commit, push, then generate the link (below) and continue to Step 5.
+1. **Commit + push + điền sheet** — stage, commit, push, then generate the link (below) and continue to Steps 5 and 6. This choice also covers writing to the sheet, so Step 6 does not ask again.
 2. **Cancel + discard** — revert the generated file so nothing is left behind, then **stop and wait for input**.
 3. **Cancel** — leave the file on disk as generated but do not commit/push, then **stop and wait for input**.
 
-Only option 1 continues the workflow. If the user picks option 2 or 3, halt here — do not push, do not run Step 5 — and wait for their next instruction.
+Only option 1 continues the workflow. If the user picks option 2 or 3, halt here — do not push, do not run Steps 5 and 6 — and wait for their next instruction.
 
-**Option 1 — Commit + push:**
+If the user's request already asks for the whole run (push and fill the sheet), treat that as option 1 and do not stop here.
+
+**Option 1 — Commit + push + điền sheet:**
 
 ```bash
 git -C "$DEVLOG_REPO" add "<DD-MM-YYYY>.md"
@@ -264,12 +282,13 @@ Output exactly this form (the copy target), e.g. for `17-08-2026.md` on GitHub `
 
 - `/blob/<branch>/` is GitHub; use `/-/blob/<branch>/` for GitLab, `/src/<branch>/` for Bitbucket.
 - Produce this link only when the user chose Commit + push.
+- Step 6 writes this formula into the sheet. Print it in chat only when Step 6 is skipped or fails.
 
 ---
 
-## Step 5 — Generate the EOD task list (final, for copy)
+## Step 5 — Generate the EOD task list
 
-After the devlog files are written, produce a task list ("đầu việc trong ngày") from the same commits, printed in chat at the very end so it can be copied straight into the tracker (Notion). This is **not** written to a file — it is the last thing shown.
+After the devlog files are written, produce a task list ("đầu việc trong ngày") from the same commits. It is **not** written to a file: it goes into the sheet in Step 6 and is shown in chat.
 
 Reuse the commits already collected in Step 1. Group and format them following the rules in `references/eod-report-guide.md` (read it for the grouping heuristics, the branch/theme project mapping, and a full worked example):
 
@@ -288,12 +307,50 @@ Columns are Tab-separated, dates in `d/m`:
 - Ngày bắt đầu / kết thúc = commit đầu / cuối của nhóm (mặc định là ngày target).
 - Tiến độ = 100% nếu đã merge/hoàn tất, ngược lại ước lượng.
 
-Output two forms, in this order:
+Output:
 
-1. A Markdown table for quick review.
-2. A flat, Tab-separated block (the copy target) — wrapped in a fenced code block so it has a one-click copy button and pastes cleanly into the tracker.
+1. A Markdown table for quick review — always.
+2. Only when Step 6 is skipped or fails: a flat, Tab-separated block (the copy target) — wrapped in a fenced code block so it has a one-click copy button and pastes cleanly into the tracker.
 
-In batch mode (multiple projects), both forms are **single combined outputs** covering every project — not one per project. Rows are grouped/ordered by project (the `Dự án` column tells them apart), so the user copies one block and gets the whole day across all projects. This matches Step 4, where all projects also go into the one day file.
+In batch mode (multiple projects), each form is a **single combined output** covering every project — not one per project. Rows are grouped/ordered by project (the `Dự án` column tells them apart), so the user copies one block and gets the whole day across all projects. This matches Step 4, where all projects also go into the one day file.
+
+---
+
+## Step 6 — Fill the tracker sheet
+
+Write the Step 5 rows into the tab of the target day in the sheet resolved in Step 0d. Use the Google Sheets connector tools.
+
+### Tab layout
+
+Match the tab by day and month (`24/12`). Each tab holds two tables, one above the other:
+
+| Column | Header | Write |
+|---|---|---|
+| A | STT | 1, 2, 3… (restarts at 1 every day) |
+| B | Các đầu việc làm trong ngày | mô tả |
+| C | Dự án | tên project |
+| D | Ngày bắt đầu làm | real date, shown as `d/m` |
+| E | Ngày dự kiến hoàn thành | real date, shown as `d/m` |
+| F | Tình trạng | number, `1` = 100% |
+| G | Kết quả | **never touch** — the user fills it in |
+| H | Link tới sản phẩm (nếu có) | the devlog `HYPERLINK` formula, **first task row only** |
+
+Below it, after one blank row, is the "Khó khăn đang gặp / Đề xuất phương án" table. **Never touch it.**
+
+### Steps
+
+1. Read `'<d/m>'!A1:H40` with `get_values`. Find the columns by the header text in row 1, not by letter; if a header is missing or renamed, stop and ask. The task rows are the ones between row 1 and the blank row above the second `STT` header.
+2. Check what is already there (column B):
+   - Empty → go on.
+   - Already filled, and the link in H is this day's devlog → a re-run. Update the rows in place. If a row's text is not one an earlier run could have written from these commits (the user added or edited it), keep it and say so.
+   - Already filled by hand, with no devlog link → show the difference and ask before overwriting.
+3. More tasks than free rows → `insert_dimension` ROWS just before the blank row, `inheritFromBefore: true`, then read the tab again. Fewer tasks → leave the spare STT numbers alone. On a re-run with fewer tasks than before, clear B:F of the leftover rows this skill wrote.
+4. Write A:F with one `update_values` call. Send dates as `YYYY-MM-DD` strings (the sheet locale is en_GB, so `d/m` without a year is ambiguous) and progress as a number (`1`, `0.5`). Start a description with `'` if it begins with `=`, `+` or a digit.
+5. Write the link formula into H of the first task row with `update_formulas`.
+6. Make the written rows look like the other days (the template's rows 7 and up have no formats): with `repeatCell`, set center / middle / wrap on A:F and the number formats `d/m` (DATE) on D:E and `0%` (PERCENT) on F, naming only those fields. Change no colours, fonts or column widths. This can go in the same batch as the row insert, before the values are written.
+7. Read the tab back and compare every written cell with Step 5, and check that column G and the second table are unchanged. Report what was written with a link to the tab (`<url>?gid=<sheetId>#gid=<sheetId>`). If anything differs, say exactly what.
+
+If a write fails, do not retry blindly: report the error and print the Tab-separated block and the link formula so the user can paste by hand.
 
 ---
 
